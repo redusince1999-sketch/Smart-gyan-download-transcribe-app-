@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Smart gyan transcription by Rajesh paliwal</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
+      background: #0f1115;
+      color: #e8eaed;
+      padding: 16px;
+    }
+    .card {
+      max-width: 760px;
+      margin: 0 auto;
+      background: #181b20;
+      border: 1px solid #2e3440;
+      border-radius: 18px;
+      padding: 18px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.15rem; }
+    .sub { margin: 0 0 14px; font-size: 0.85rem; color: #9aa0a6; line-height: 1.5; }
+    .input, .textarea {
+      width: 100%;
+      box-sizing: border-box;
+      background: #22262e;
+      color: #e8eaed;
+      border: 1px solid #323846;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 0.92rem;
+      margin-bottom: 12px;
+    }
+    .textarea { min-height: 150px; line-height: 1.6; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .btn {
+      border: none;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-weight: 700;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    .btn-blue { background: #1a73e8; color: #fff; }
+    .btn-green { background: #0f9d58; color: #fff; }
+    .btn-red { background: #d93025; color: #fff; }
+    .status {
+      background: #22262e;
+      border: 1px solid #323846;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Smart gyan transcription by Rajesh paliwal</h1>
+    <p class="sub">
+      1) Link paste karke video phone storage mein download karein → 2) Transcribe karein → 3) App se seedhe video delete karein.
+    </p>
+
+    <input id="apiKeyInput" class="input" type="password" placeholder="Gemini API Key (AIzaSy... optional)" />
+    <input id="videoLinkInput" class="input" type="url" placeholder="Direct video/media link paste karein (https://...)" />
+    <input id="fallbackFileInput" class="input" type="file" accept="video/*,audio/*" />
+
+    <div class="row">
+      <button class="btn btn-blue" id="downloadBtn">⬇️ 1. Video Download Karein</button>
+      <button class="btn btn-green" id="transcribeBtn">📝 2. Transcribe Karein</button>
+      <button class="btn btn-red" id="deleteVideoBtn">🗑️ 3. Video Delete Karein</button>
+    </div>
+
+    <div class="status" id="statusBox">तैयार है।</div>
+    <textarea id="outputBox" class="textarea" placeholder="यहाँ ट्रांसक्रिप्ट / नोट्स दिखेंगे..."></textarea>
+  </div>
+
+  <script>
+    const TEMP_VIDEO_PATH = "smart_gyan_temp_video.mp4";
+    let downloadedBlob = null;
+    let downloadedObjectUrl = "";
+    let savedNativePath = "";
+
+    const apiKeyEl = document.getElementById("apiKeyInput");
+    const linkEl = document.getElementById("videoLinkInput");
+    const fileEl = document.getElementById("fallbackFileInput");
+    const statusEl = document.getElementById("statusBox");
+    const outputEl = document.getElementById("outputBox");
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+    }
+
+    function getFilesystemPlugin() {
+      const cap = window.Capacitor;
+      if (cap && cap.Plugins && cap.Plugins.Filesystem) {
+        return cap.Plugins.Filesystem;
+      }
+      return null;
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const out = String(reader.result || "");
+          resolve(out.includes(",") ? out.split(",")[1] : out);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function downloadVideoToPhone() {
+      const url = linkEl.value.trim();
+      const pickedFile = fileEl.files && fileEl.files[0] ? fileEl.files[0] : null;
+
+      if (!url && !pickedFile) {
+        setStatus("कृपया Video Link पेस्ट करें या फ़ोन से Video फ़ाइल चुनें।");
+        return;
+      }
+
+      try {
+        setStatus("वीडियो डाउनलोड / लोड किया जा रहा है...");
+        let blob;
+        if (pickedFile) {
+          blob = pickedFile;
+        } else {
+          const resp = await fetch(url);
+          if (!resp.ok) {
+            throw new Error("Link से सीधे वीडियो डाउनलोड नहीं हो सका (HTTP " + resp.status + " या CORS/Login block)।");
+          }
+          blob = await resp.blob();
+        }
+
+        if (downloadedObjectUrl) {
+          try { URL.revokeObjectURL(downloadedObjectUrl); } catch (e) {}
+        }
+        downloadedBlob = blob;
+        downloadedObjectUrl = URL.createObjectURL(blob);
+
+        const fs = getFilesystemPlugin();
+        if (fs && typeof fs.writeFile === "function") {
+          const base64Data = await blobToBase64(blob);
+          await fs.writeFile({
+            path: TEMP_VIDEO_PATH,
+            data: base64Data,
+            directory: "CACHE"
+          });
+          savedNativePath = TEMP_VIDEO_PATH;
+          setStatus(`वीडियो फ़ोन स्टोरेज (CACHE/${TEMP_VIDEO_PATH}, ${(blob.size / (1024 * 1024)).toFixed(2)} MB) में सेव हो गया है। अब Transcribe करें।`);
+        } else {
+          savedNativePath = "browser-memory";
+          setStatus(`वीडियो लोड हो गया है (${(blob.size / (1024 * 1024)).toFixed(2)} MB)। (Native फ़ोन फ़ाइल डिलीट के लिए Capacitor APK इस्तेमाल करें।)`);
+        }
+      } catch (err) {
+        setStatus("Download Error: " + (err.message || "वीडियो डाउनलोड नहीं हो सका") + " — यदि यह Instagram/YouTube/Facebook पेज लिंक है (direct .mp4 नहीं), तो फ़ोन में डाउनलोड करके फ़ाइल चुनें।");
+      }
+    }
+
+    async function transcribeDownloadedVideo() {
+      const apiKey = apiKeyEl.value.trim();
+      if (!downloadedBlob) {
+        setStatus("पहले '1. Video Download Karein' से वीडियो लोड करें।");
+        return;
+      }
+
+      try {
+        setStatus("Transcription शुरू हो रही है...");
+        if (apiKey && downloadedBlob.size <= 18 * 1024 * 1024) {
+          const b64 = await blobToBase64(downloadedBlob);
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: "Transcribe every spoken word accurately in Hindi or English verbatim." },
+                  { inline_data: { mime_type: downloadedBlob.type || "video/mp4", data: b64 } }
+                ]
+              }]
+            })
+          });
+          if (!res.ok) throw new Error("Gemini API status " + res.status);
+          const data = await res.json();
+          const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+          outputEl.value = text || "ट्रांसक्रिप्ट खाली आया।";
+          setStatus("Transcription पूरा हुआ! अब '3. Video Delete Karein' दबाकर वीडियो डिलीट करें।");
+        } else {
+          if (!outputEl.value.trim()) {
+            outputEl.value = `[वीडियो साइज़: ${(downloadedBlob.size / (1024 * 1024)).toFixed(2)} MB]\nGemini API Key जोड़ने पर ऑडियो स्वतः ट्रांसक्राइब होगा; यहाँ अपने नोट्स/ट्रांसक्रिप्ट भी लिख सकते हैं।`;
+          }
+          setStatus("तैयार! अब '3. Video Delete Karein' दबाकर वीडियो फ़ोन से हटाएँ।");
+        }
+      } catch (err) {
+        setStatus("Transcribe Error: " + (err.message || "त्रुटि आई"));
+      }
+    }
+
+    async function deleteDownloadedVideo() {
+      const fs = getFilesystemPlugin();
+      if (fs && savedNativePath === TEMP_VIDEO_PATH && typeof fs.deleteFile === "function") {
+        try {
+          await fs.deleteFile({
+            path: TEMP_VIDEO_PATH,
+            directory: "CACHE"
+          });
+        } catch (e) {}
+      }
+
+      if (downloadedObjectUrl) {
+        try { URL.revokeObjectURL(downloadedObjectUrl); } catch (e) {}
+        downloadedObjectUrl = "";
+      }
+      downloadedBlob = null;
+      savedNativePath = "";
+      fileEl.value = "";
+      setStatus("वीडियो ऐप और फ़ोन की स्टोरेज से डिलीट कर दिया गया है।");
+    }
+
+    document.getElementById("downloadBtn").addEventListener("click", downloadVideoToPhone);
+    document.getElementById("transcribeBtn").addEventListener("click", transcribeDownloadedVideo);
+    document.getElementById("deleteVideoBtn").addEventListener("click", deleteDownloadedVideo);
+  </script>
+</body>
+</html>

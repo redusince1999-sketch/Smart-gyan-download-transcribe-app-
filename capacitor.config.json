@@ -1,0 +1,9 @@
+{
+  "appId": "com.smartgyan.linktranscribe",
+  "appName": "Smart Gyan Transcribe",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
